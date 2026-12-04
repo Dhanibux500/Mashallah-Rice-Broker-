@@ -1,13 +1,13 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
     // Global Safety Net: Default-deny all unhandled collections
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Helper functions for security and authentication
+    // Helper primitives
     function isSignedIn() {
       return request.auth != null;
     }
@@ -20,74 +20,163 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email.lower() == 'admin@mashallahbroker.com' ||
-        request.auth.token.email.lower() == 'mkedit654@gmail.com' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
-      );
-    }
-
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // 1. Products Collection: Publicly visible, manageable from site admin
+    // Verified Admin Gate: Requires verified email token matching authorized admin emails
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email != null &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email.lower() == 'admin@mashallahbroker.com' ||
+          request.auth.token.email.lower() == 'mkedit654@gmail.com'
+        );
+    }
+
+    // Validation Blueprints
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'name', 'origin', 'price', 'imageUrl', 'description', 'order']) &&
+        data.keys().hasOnly(['id', 'name', 'origin', 'price', 'imageUrl', 'description', 'order']) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.origin is string && data.origin.size() <= 200 &&
+        data.price is string && data.price.size() > 0 && data.price.size() <= 100 &&
+        data.imageUrl is string && data.imageUrl.size() <= 1000 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.order is number;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'id', 'heroHeading', 'heroSubheading', 'ownerBio', 'ownerPhotoUrl',
+          'aboutText', 'whyChooseUsItems', 'contactAddress', 'contactPhone',
+          'contactEmail', 'socialLinks', 'sectionVisibility'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'heroHeading', 'heroSubheading', 'heroBannerUrl', 'ownerBio',
+          'ownerPhotoUrl', 'aboutText', 'whyChooseUsItems', 'contactAddress',
+          'contactPhone', 'contactEmail', 'locationMapUrl', 'socialLinks',
+          'sectionVisibility', 'logoUrl', 'theme'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.heroHeading is string && data.heroHeading.size() <= 500 &&
+        data.heroSubheading is string && data.heroSubheading.size() <= 1000 &&
+        (!('heroBannerUrl' in data) || (data.heroBannerUrl is string && data.heroBannerUrl.size() <= 1000)) &&
+        data.ownerBio is string && data.ownerBio.size() <= 3000 &&
+        data.ownerPhotoUrl is string && data.ownerPhotoUrl.size() <= 1000 &&
+        data.aboutText is string && data.aboutText.size() <= 5000 &&
+        data.whyChooseUsItems is list && data.whyChooseUsItems.size() <= 12 &&
+        (data.whyChooseUsItems.size() == 0 || data.whyChooseUsItems[0] is map) &&
+        data.contactAddress is string && data.contactAddress.size() <= 500 &&
+        data.contactPhone is string && data.contactPhone.size() <= 100 &&
+        data.contactEmail is string && data.contactEmail.size() <= 200 &&
+        (!('locationMapUrl' in data) || (data.locationMapUrl is string && data.locationMapUrl.size() <= 2000)) &&
+        data.socialLinks is map &&
+        data.sectionVisibility is map &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1000)) &&
+        (!('theme' in data) || (data.theme is string && data.theme.size() <= 64));
+    }
+
+    function isValidFaq(data) {
+      return data.keys().hasAll(['id', 'question', 'answer', 'order']) &&
+        data.keys().hasOnly(['id', 'question', 'answer', 'order']) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.question is string && data.question.size() > 0 && data.question.size() <= 500 &&
+        data.answer is string && data.answer.size() > 0 && data.answer.size() <= 3000 &&
+        data.order is number;
+    }
+
+    function isValidTestimonial(data) {
+      return data.keys().hasAll(['id', 'name', 'rating', 'text', 'imageUrl', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'rating', 'text', 'imageUrl', 'createdAt']) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.text is string && data.text.size() > 0 && data.text.size() <= 2000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 1000 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'productInterest', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'fullName', 'email', 'phone', 'productInterest', 'message', 'status', 'createdAt']) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 100 &&
+        data.phone is string && data.phone.size() > 0 && data.phone.size() <= 50 &&
+        data.productInterest is string && data.productInterest.size() <= 120 &&
+        data.message is string && data.message.size() > 0 && data.message.size() <= 2000 &&
+        data.status in ['new', 'contacted', 'closed'] &&
+        data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'role', 'status', 'createdAt']) &&
+        data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
+        data.role in ['admin', 'user'] &&
+        data.status in ['active', 'banned'] &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    // 1. Products Collection: Publicly readable, strictly verified-admin writable
     match /products/{productId} {
       allow read: if true;
-      allow write: if isValidId(productId);
+      allow create, update: if isAdmin() && isValidId(productId) && isValidProduct(incoming());
+      allow delete: if isAdmin() && isValidId(productId);
     }
 
-    // 2. Site Settings: Publicly visible, manageable from site admin
+    // 2. Site Settings: Publicly readable, strictly verified-admin writable
     match /settings/{settingsId} {
       allow read: if true;
-      allow write: if isValidId(settingsId);
+      allow create, update: if isAdmin() && isValidId(settingsId) && isValidSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingsId);
     }
 
-    // 3. FAQs: Publicly visible, manageable from site admin
+    // 3. FAQs: Publicly readable, strictly verified-admin writable
     match /faqs/{faqId} {
       allow read: if true;
-      allow write: if isValidId(faqId);
+      allow create, update: if isAdmin() && isValidId(faqId) && isValidFaq(incoming());
+      allow delete: if isAdmin() && isValidId(faqId);
     }
 
-    // 4. Testimonials: Publicly visible, manageable from site admin
+    // 4. Testimonials: Publicly readable, strictly verified-admin writable
     match /testimonials/{testimonialId} {
       allow read: if true;
-      allow write: if isValidId(testimonialId);
+      allow create, update: if isAdmin() && isValidId(testimonialId) && isValidTestimonial(incoming());
+      allow delete: if isAdmin() && isValidId(testimonialId);
     }
 
-    // 5. Leads (Inquiries):
-    // - Customers can CREATE an inquiry (with input size limits to prevent spam)
-    // - ONLY authenticated Admin can READ, UPDATE, or DELETE leads
-    // - Client PII (phone, email, inquiries) is strictly protected
+    // 5. Leads (Quote Inquiries):
+    // - Public visitors can submit new inquiries with strict schema & initial status 'new'
+    // - Only verified admin can read, update status, or delete
     match /leads/{leadId} {
       allow create: if isValidId(leadId) &&
-        incoming().fullName is string && incoming().fullName.size() > 0 && incoming().fullName.size() <= 100 &&
-        incoming().email is string && incoming().email.size() > 0 && incoming().email.size() <= 100 &&
-        incoming().phone is string && incoming().phone.size() > 0 && incoming().phone.size() <= 50 &&
-        incoming().message is string && incoming().message.size() > 0 && incoming().message.size() <= 2000;
-      allow read, update, delete: if isAdmin();
+        isValidLead(incoming()) &&
+        incoming().id == leadId &&
+        incoming().status == 'new';
+      allow read: if isAdmin();
+      allow update: if isAdmin() &&
+        isValidId(leadId) &&
+        isValidLead(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(leadId);
     }
 
-    // 6. User Accounts:
-    // - Users can only read their own profile, admin can read all
-    // - Self-privilege escalation is forbidden
+    // 6. User Accounts: Public signup disabled; strictly verified-admin only
     match /users/{userId} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-      allow create: if isSignedIn() && request.auth.uid == userId && (
-        !('role' in incoming()) || incoming().role != 'admin' || isAdmin()
-      );
-      allow update: if isAdmin() || (
-        isSignedIn() && request.auth.uid == userId &&
-        !incoming().diff(existing()).affectedKeys().hasAny(['role', 'status'])
-      );
-      allow delete: if isAdmin();
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(userId) && isValidUser(incoming());
+      allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // 7. Connection verification
+    // 7. Connection verification (Read-only ping)
     match /test/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if false;
     }
   }
 }

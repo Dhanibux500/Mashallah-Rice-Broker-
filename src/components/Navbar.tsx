@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Menu, LayoutDashboard, LogOut } from 'lucide-react';
+import { X, Menu } from 'lucide-react';
 import { SiteSettings, User } from '../types';
 
 interface NavbarProps {
@@ -92,47 +92,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Auth / Admin Action Buttons */}
-          <div className="hidden md:flex items-center gap-4">
-            {currentUser ? (
-              <div className="flex items-center gap-3">
-                {currentUser.role === 'admin' && (
-                  <button
-                    onClick={() => onNavigate('/admin')}
-                    className="flex items-center gap-1.5 text-sm font-semibold text-emerald-800 hover:text-emerald-950 transition-colors cursor-pointer px-3.5 py-2 rounded-xl border border-emerald-700/20 bg-emerald-50 hover:bg-emerald-100/60 shadow-xs"
-                  >
-                    <LayoutDashboard size={16} />
-                    <span>Dashboard</span>
-                  </button>
-                )}
-                <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">
-                  {currentUser.fullName || currentUser.email}
-                </span>
-                <button
-                  onClick={onLogout}
-                  className="flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-red-600 transition-colors cursor-pointer px-2 py-1"
-                  title="Logout"
-                >
-                  <LogOut size={16} />
-                  <span>Logout</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => onNavigate('/auth')}
-                  className="text-sm font-semibold text-slate-700 hover:text-emerald-700 transition-colors cursor-pointer px-3 py-2"
-                >
-                  Login
-                </button>
-                <button
-                  onClick={() => onNavigate('/auth')}
-                  className="text-sm font-bold bg-emerald-700 text-white px-5 py-2.5 rounded-xl hover:bg-emerald-800 shadow-[0_2px_8px_-1px_rgba(4,120,87,0.3)] hover:shadow-[0_4px_12px_-1px_rgba(4,120,87,0.4)] transition-all transform hover:-translate-y-0.5 cursor-pointer font-display"
-                >
-                  Sign Up
-                </button>
-              </div>
-            )}
+          {/* Public Direct Contact CTA (No Login / Sign Up) */}
+          <div className="hidden md:flex items-center gap-3">
+            <a
+              href={`tel:${settings.contactPhone?.split('/')[0]?.trim() || '03058102365'}`}
+              className="text-sm font-bold bg-emerald-700 text-white px-5 py-2.5 rounded-xl hover:bg-emerald-800 shadow-[0_2px_8px_-1px_rgba(4,120,87,0.3)] hover:shadow-[0_4px_12px_-1px_rgba(4,120,87,0.4)] transition-all transform hover:-translate-y-0.5 font-display"
+            >
+              Call Broker
+            </a>
           </div>
 
           {/* Mobile hamburger menu button */}
@@ -184,52 +151,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 Contact
               </button>
 
-              <div className="pt-3 border-t border-gray-100 flex flex-col gap-2">
-                {currentUser ? (
-                  <>
-                    {currentUser.role === 'admin' && (
-                      <button
-                        onClick={() => {
-                          setMobileMenuOpen(false);
-                          onNavigate('/admin');
-                        }}
-                        className="w-full text-center py-2 bg-primary/10 text-primary font-medium rounded-lg"
-                      >
-                        Dashboard
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        onLogout();
-                      }}
-                      className="w-full text-center py-2 text-red-600 font-medium"
-                    >
-                      Logout ({currentUser.fullName || currentUser.email})
-                    </button>
-                  </>
-                ) : (
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        onNavigate('/auth');
-                      }}
-                      className="flex-1 py-2 text-center border border-gray-300 rounded-lg text-gray-700 font-medium"
-                    >
-                      Login
-                    </button>
-                    <button
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        onNavigate('/auth');
-                      }}
-                      className="flex-1 py-2 text-center bg-primary text-white rounded-lg font-medium"
-                    >
-                      Sign Up
-                    </button>
-                  </div>
-                )}
+              <div className="pt-3 border-t border-gray-100">
+                <a
+                  href={`tel:${settings.contactPhone?.split('/')[0]?.trim() || '03058102365'}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block w-full py-2.5 text-center bg-emerald-700 text-white rounded-xl font-bold text-sm"
+                >
+                  Call Broker: 03058102365
+                </a>
               </div>
             </motion.div>
           )}

@@ -1,15 +1,18 @@
 import { Product, FAQ, Testimonial, SiteSettings, Lead, User } from './types';
-import { db, auth, testFirestoreConnection } from './firebase';
+import { db, liteDb, auth, testFirestoreConnection } from './firebase';
 import {
   collection,
-  doc,
-  setDoc,
-  deleteDoc,
-  updateDoc,
   onSnapshot,
-  getDocs,
-  getDoc,
 } from 'firebase/firestore';
+import {
+  collection as liteCollection,
+  doc as liteDoc,
+  setDoc as liteSetDoc,
+  deleteDoc as liteDeleteDoc,
+  updateDoc as liteUpdateDoc,
+  getDocs as liteGetDocs,
+  getDoc as liteGetDoc,
+} from 'firebase/firestore/lite';
 
 const STORAGE_KEYS = {
   SETTINGS: 'mashallah_settings',
@@ -380,7 +383,7 @@ export const StorageService = {
   async saveSettings(settings: SiteSettings): Promise<void> {
     setStored(STORAGE_KEYS.SETTINGS, settings);
     try {
-      await setDoc(doc(db, 'settings', 'main'), settings);
+      await liteSetDoc(liteDoc(liteDb, 'settings', 'main'), settings);
     } catch (err) {
       console.warn('Firestore saveSettings warning:', err);
       handleFirestoreError(err, OperationType.WRITE, 'settings/main');
@@ -404,7 +407,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.PRODUCTS, list);
 
     try {
-      await setDoc(doc(db, 'products', itemToSave.id), itemToSave);
+      await liteSetDoc(liteDoc(liteDb, 'products', itemToSave.id), itemToSave);
     } catch (err) {
       console.warn('Firestore saveProduct warning:', err);
       handleFirestoreError(err, OperationType.WRITE, `products/${itemToSave.id}`);
@@ -416,7 +419,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.PRODUCTS, list);
 
     try {
-      await deleteDoc(doc(db, 'products', id));
+      await liteDeleteDoc(liteDoc(liteDb, 'products', id));
     } catch (err) {
       console.warn('Firestore deleteProduct warning:', err);
       handleFirestoreError(err, OperationType.DELETE, `products/${id}`);
@@ -440,7 +443,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.FAQS, list);
 
     try {
-      await setDoc(doc(db, 'faqs', itemToSave.id), itemToSave);
+      await liteSetDoc(liteDoc(liteDb, 'faqs', itemToSave.id), itemToSave);
     } catch (err) {
       console.warn('Firestore saveFaq warning:', err);
       handleFirestoreError(err, OperationType.WRITE, `faqs/${itemToSave.id}`);
@@ -452,7 +455,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.FAQS, list);
 
     try {
-      await deleteDoc(doc(db, 'faqs', id));
+      await liteDeleteDoc(liteDoc(liteDb, 'faqs', id));
     } catch (err) {
       console.warn('Firestore deleteFaq warning:', err);
       handleFirestoreError(err, OperationType.DELETE, `faqs/${id}`);
@@ -474,7 +477,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.TESTIMONIALS, list);
 
     try {
-      await setDoc(doc(db, 'testimonials', testimonial.id), testimonial);
+      await liteSetDoc(liteDoc(liteDb, 'testimonials', testimonial.id), testimonial);
     } catch (err) {
       console.warn('Firestore saveTestimonial warning:', err);
       handleFirestoreError(err, OperationType.WRITE, `testimonials/${testimonial.id}`);
@@ -486,7 +489,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.TESTIMONIALS, list);
 
     try {
-      await deleteDoc(doc(db, 'testimonials', id));
+      await liteDeleteDoc(liteDoc(liteDb, 'testimonials', id));
     } catch (err) {
       console.warn('Firestore deleteTestimonial warning:', err);
       handleFirestoreError(err, OperationType.DELETE, `testimonials/${id}`);
@@ -503,12 +506,12 @@ export const StorageService = {
     const currentFaqs = this.getFaqs();
 
     try {
-      await setDoc(doc(db, 'settings', 'main'), currentSettings);
+      await liteSetDoc(liteDoc(liteDb, 'settings', 'main'), currentSettings);
       for (const prod of currentProducts) {
-        await setDoc(doc(db, 'products', prod.id), prod);
+        await liteSetDoc(liteDoc(liteDb, 'products', prod.id), prod);
       }
       for (const faq of currentFaqs) {
-        await setDoc(doc(db, 'faqs', faq.id), faq);
+        await liteSetDoc(liteDoc(liteDb, 'faqs', faq.id), faq);
       }
       window.dispatchEvent(new Event('mashallah_storage_change'));
     } catch (err) {
@@ -533,7 +536,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.LEADS, list);
 
     try {
-      await setDoc(doc(db, 'leads', newLead.id), newLead);
+      await liteSetDoc(liteDoc(liteDb, 'leads', newLead.id), newLead);
     } catch (err) {
       console.warn('Firestore addLead failed:', err);
     }
@@ -549,7 +552,7 @@ export const StorageService = {
     }
 
     try {
-      await updateDoc(doc(db, 'leads', id), { status });
+      await liteUpdateDoc(liteDoc(liteDb, 'leads', id), { status });
     } catch (err) {
       console.warn('Firestore updateLeadStatus failed:', err);
     }
@@ -560,7 +563,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.LEADS, list);
 
     try {
-      await deleteDoc(doc(db, 'leads', id));
+      await liteDeleteDoc(liteDoc(liteDb, 'leads', id));
     } catch (err) {
       console.warn('Firestore deleteLead failed:', err);
     }
@@ -605,7 +608,7 @@ export const StorageService = {
     setStored(STORAGE_KEYS.USERS, list);
 
     try {
-      await setDoc(doc(db, 'users', user.uid), user);
+      await liteSetDoc(liteDoc(liteDb, 'users', user.uid), user);
     } catch (err) {
       console.warn('Firestore saveUser failed:', err);
     }
@@ -620,7 +623,7 @@ export const StorageService = {
       setStored(STORAGE_KEYS.USERS, list);
 
       try {
-        await updateDoc(doc(db, 'users', uid), { status: nextStatus });
+        await liteUpdateDoc(liteDoc(liteDb, 'users', uid), { status: nextStatus });
       } catch (err) {
         console.warn('Firestore toggleUserStatus failed:', err);
       }
@@ -657,126 +660,111 @@ export const StorageService = {
   },
 
   /**
-   * Initializes real-time synchronization with online Firestore database.
-   * Listens to collections so that any change in one browser is instantly broadcast
-   * and reflected in all other browsers and devices.
+   * Synchronizes public collections via fast stateless HTTPS REST (`liteDb`) so page loads
+   * never stall on persistent WebChannel streams, and attaches live listeners for authenticated admins.
    */
   initRealtimeSync(): void {
     if (isFirebaseInitialized) return;
     isFirebaseInitialized = true;
 
-    // Test connection asynchronously without blocking UI
-    testFirestoreConnection().catch(() => {});
+    const syncPublicCollections = async () => {
+      const connected = await testFirestoreConnection();
+      if (!connected) return;
 
-    // 1. Sync Settings
-    onSnapshot(
-      doc(db, 'settings', 'main'),
-      (snap) => {
-        if (snap.exists()) {
-          const val = snap.data() as SiteSettings;
-          setStored(STORAGE_KEYS.SETTINGS, val);
-        } else if (!snap.metadata.fromCache) {
-          // First time initialization: seed default settings only after server confirms document does not exist
-          const current = StorageService.getSettings();
-          setDoc(doc(db, 'settings', 'main'), current).catch((e) =>
-            console.warn('[Sync] Settings seed notice:', e?.message || e)
-          );
-        }
-      },
-      (error) => {
-        if (error.code !== 'unavailable') {
-          console.warn('Settings sync:', error.message);
-        }
-      }
-    );
+      // 1. Sync Settings (Read-only for public visitors)
+      liteGetDoc(liteDoc(liteDb, 'settings', 'main'))
+        .then((snap) => {
+          if (snap.exists()) {
+            const val = snap.data() as SiteSettings;
+            setStored(STORAGE_KEYS.SETTINGS, val);
+          }
+        })
+        .catch(() => {});
 
-    // 2. Sync Products
-    onSnapshot(
-      collection(db, 'products'),
-      (snap) => {
-        if (!snap.empty) {
-          const list: Product[] = [];
-          snap.forEach((d) => {
-            list.push(d.data() as Product);
-          });
-          list.sort((a, b) => a.order - b.order);
-          setStored(STORAGE_KEYS.PRODUCTS, list);
-        } else if (!snap.metadata.fromCache) {
-          // First time initialization: seed default products to cloud only if server confirms collection empty
-          const current = StorageService.getProducts();
-          current.forEach((prod) => {
-            setDoc(doc(db, 'products', prod.id), prod).catch((e) =>
-              console.warn('[Sync] Product seed notice:', e?.message || e)
-            );
-          });
-        }
-      },
-      (error) => {
-        if (error.code !== 'unavailable') {
-          console.warn('Products sync:', error.message);
-        }
-      }
-    );
+      // 2. Sync Products (Read-only for public visitors)
+      liteGetDocs(liteCollection(liteDb, 'products'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const list: Product[] = [];
+            snap.forEach((d) => list.push(d.data() as Product));
+            list.sort((a, b) => a.order - b.order);
+            setStored(STORAGE_KEYS.PRODUCTS, list);
+          }
+        })
+        .catch(() => {});
 
-    // 3. Sync FAQs
-    onSnapshot(
-      collection(db, 'faqs'),
-      (snap) => {
-        if (!snap.empty) {
-          const list: FAQ[] = [];
-          snap.forEach((d) => {
-            list.push(d.data() as FAQ);
-          });
-          list.sort((a, b) => a.order - b.order);
-          setStored(STORAGE_KEYS.FAQS, list);
-        } else if (!snap.metadata.fromCache) {
-          const current = StorageService.getFaqs();
-          current.forEach((faq) => {
-            setDoc(doc(db, 'faqs', faq.id), faq).catch((e) =>
-              console.warn('[Sync] FAQ seed notice:', e?.message || e)
-            );
-          });
-        }
-      },
-      (error) => {
-        if (error.code !== 'unavailable') {
-          console.warn('FAQs sync:', error.message);
-        }
-      }
-    );
+      // 3. Sync FAQs (Read-only for public visitors)
+      liteGetDocs(liteCollection(liteDb, 'faqs'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const list: FAQ[] = [];
+            snap.forEach((d) => list.push(d.data() as FAQ));
+            list.sort((a, b) => a.order - b.order);
+            setStored(STORAGE_KEYS.FAQS, list);
+          }
+        })
+        .catch(() => {});
 
-    // 4. Sync Testimonials
-    onSnapshot(
-      collection(db, 'testimonials'),
-      (snap) => {
-        if (!snap.empty) {
-          const list: Testimonial[] = [];
-          snap.forEach((d) => {
-            list.push(d.data() as Testimonial);
-          });
-          setStored(STORAGE_KEYS.TESTIMONIALS, list);
-        } else if (!snap.metadata.fromCache) {
-          const current = StorageService.getTestimonials();
-          current.forEach((test) => {
-            setDoc(doc(db, 'testimonials', test.id), test).catch((e) =>
-              console.warn('[Sync] Testimonial seed notice:', e?.message || e)
-            );
-          });
-        }
-      },
-      (error) => {
-        if (error.code !== 'unavailable') {
-          console.warn('Testimonials sync:', error.message);
-        }
-      }
-    );
+      // 4. Sync Testimonials (Read-only for public visitors)
+      liteGetDocs(liteCollection(liteDb, 'testimonials'))
+        .then((snap) => {
+          if (!snap.empty) {
+            const list: Testimonial[] = [];
+            snap.forEach((d) => list.push(d.data() as Testimonial));
+            setStored(STORAGE_KEYS.TESTIMONIALS, list);
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncPublicCollections().catch(() => {});
+
+    // Re-sync cleanly if user regains internet connectivity
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        syncPublicCollections().catch(() => {});
+      });
+    }
 
     // 5. Sync Secured Collections (Leads & Users: Only when authenticated)
     let unsubscribeLeads: (() => void) | null = null;
     let unsubscribeUsers: (() => void) | null = null;
 
     auth.onAuthStateChanged((user) => {
-      if (user) {
+      const email = (user?.email || '').toLowerCase();
+      const isVerifiedAdmin =
+        !!user &&
+        user.emailVerified &&
+        (email === 'mkedit654@gmail.com' || email === 'admin@mashallahbroker.com');
+
+      if (isVerifiedAdmin) {
+        // Fetch via stateless REST immediately for reliable admin loading
+        liteGetDocs(liteCollection(liteDb, 'leads'))
+          .then((snap) => {
+            if (!snap.empty) {
+              const list: Lead[] = [];
+              snap.forEach((d) => list.push(d.data() as Lead));
+              list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+              setStored(STORAGE_KEYS.LEADS, list);
+            }
+          })
+          .catch(() => {});
+
+        liteGetDocs(liteCollection(liteDb, 'users'))
+          .then((snap) => {
+            if (!snap.empty) {
+              const list: User[] = [];
+              snap.forEach((d) => list.push(d.data() as User));
+              list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+              setStored(STORAGE_KEYS.USERS, list);
+            }
+          })
+          .catch(() => {});
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return;
+        }
+
         if (!unsubscribeLeads) {
           unsubscribeLeads = onSnapshot(
             collection(db, 'leads'),
@@ -791,8 +779,8 @@ export const StorageService = {
               }
             },
             (error) => {
-              if (error.code !== 'permission-denied') {
-                console.warn('Leads sync:', error.message);
+              if (error.code !== 'permission-denied' && error.code !== 'unavailable') {
+                handleFirestoreError(error, OperationType.LIST, 'leads');
               }
             }
           );
@@ -812,8 +800,8 @@ export const StorageService = {
               }
             },
             (error) => {
-              if (error.code !== 'permission-denied') {
-                console.warn('Users sync:', error.message);
+              if (error.code !== 'permission-denied' && error.code !== 'unavailable') {
+                handleFirestoreError(error, OperationType.LIST, 'users');
               }
             }
           );

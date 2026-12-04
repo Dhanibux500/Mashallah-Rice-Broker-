@@ -23,10 +23,20 @@ import {
   Cloud,
   CloudUpload,
   RefreshCw,
+  ShieldCheck,
+  Lock,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { SiteSettings, Product, FAQ, Lead, User } from '../types';
 import { StorageService } from '../storage';
 import { auth, signInWithGooglePopup } from '../firebase';
+
+export interface AdminSecurityStatus {
+  clientIp: string;
+  ipConfigured: boolean;
+  configuredViaEnv: boolean;
+}
 
 interface AdminPageProps {
   settings: SiteSettings;
@@ -35,6 +45,7 @@ interface AdminPageProps {
   leads: Lead[];
   users: User[];
   currentUser: User | null;
+  adminSecurity?: AdminSecurityStatus;
   onNavigate: (path: string) => void;
   onLogout: () => void;
   onRefreshData: () => void;
@@ -47,6 +58,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   leads,
   users,
   currentUser,
+  adminSecurity,
   onNavigate,
   onLogout,
   onRefreshData,
@@ -66,12 +78,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [connectingGoogle, setConnectingGoogle] = useState(false);
+  const [copiedIp, setCopiedIp] = useState(false);
 
   const isCloudAdminConnected =
     !!auth.currentUser &&
+    auth.currentUser.emailVerified &&
     ((auth.currentUser.email || '').toLowerCase() === 'mkedit654@gmail.com' ||
-      (auth.currentUser.email || '').toLowerCase() === 'admin@mashallahbroker.com' ||
-      currentUser?.role === 'admin');
+      (auth.currentUser.email || '').toLowerCase() === 'admin@mashallahbroker.com');
 
   useEffect(() => {
     if (settings) {
@@ -87,18 +100,32 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setTimeout(() => setToast(null), 3500);
   };
 
+  const handleCopyIp = () => {
+    if (!adminSecurity?.clientIp) return;
+    navigator.clipboard.writeText(adminSecurity.clientIp).catch(() => {});
+    setCopiedIp(true);
+    setTimeout(() => setCopiedIp(false), 2000);
+  };
+
   const handleConnectGoogle = async () => {
     setConnectingGoogle(true);
     try {
       const cred = await signInWithGooglePopup();
       const gEmail = (cred.user.email || '').toLowerCase();
-      const isAdmin = gEmail === 'mkedit654@gmail.com' || gEmail === 'admin@mashallahbroker.com';
+      const isAdmin =
+        cred.user.emailVerified &&
+        (gEmail === 'mkedit654@gmail.com' || gEmail === 'admin@mashallahbroker.com');
+
+      if (!isAdmin) {
+        showToast('Only verified administrator accounts are permitted.', 'error');
+        return;
+      }
 
       const adminUser: User = {
         uid: cred.user.uid,
         fullName: cred.user.displayName || 'Abdul Sattar Bhayo',
         email: gEmail,
-        role: isAdmin ? 'admin' : 'user',
+        role: 'admin',
         status: 'active',
         createdAt: new Date().toISOString(),
       };
@@ -107,12 +134,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       } catch (e) {
         console.warn('saveUser warning:', e);
       }
-      StorageService.setCurrentUser(adminUser);
       onRefreshData();
     } catch (err: unknown) {
       const authErr = err as { code?: string; message?: string };
       if (authErr?.code === 'auth/popup-blocked' || authErr?.message?.includes('popup-blocked')) {
-        showToast('Direct Cloud Database connection is active! You can edit and save directly.', 'success');
+        showToast('Popup was blocked by browser. Allow popups or sign in with Gmail & Password.', 'error');
       } else {
         console.error(err);
         showToast('Google Sign-In failed. Please try again.', 'error');
@@ -388,7 +414,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               {activeTab === 'content' ? 'Site Content & Theme' : activeTab}
             </h1>
             <p className="text-sm text-gray-500 mt-1">
-              Logged in as {currentUser?.email || 'admin@mashallahBroker.com'}
+              Logged in as {auth.currentUser?.email || currentUser?.email || 'Administrator'}
             </p>
           </div>
           <button
@@ -399,6 +425,72 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <span>Open Website</span>
           </button>
         </div>
+
+        {/* Admin Security Status Banner (IP Allowlist & 2FA) */}
+        {adminSecurity && (
+          <div
+            className={`mb-4 p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
+              adminSecurity.ipConfigured && adminSecurity.configuredViaEnv
+                ? 'bg-slate-900 border-slate-800 text-slate-100'
+                : 'bg-amber-50 border-amber-200 text-amber-950'
+            }`}
+          >
+            <div className="flex items-start sm:items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  adminSecurity.ipConfigured && adminSecurity.configuredViaEnv
+                    ? 'bg-emerald-500/20 text-emerald-400'
+                    : 'bg-amber-100 text-amber-700'
+                }`}
+              >
+                <ShieldCheck size={20} />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white">
+                    <Lock size={11} /> 2FA Verified
+                  </span>
+                  <span>
+                    {adminSecurity.ipConfigured
+                      ? 'IP Allowlist Active'
+                      : 'Action Needed: Lock Admin to Your IP'}
+                  </span>
+                  {!adminSecurity.configuredViaEnv && (
+                    <span className="text-amber-700 font-semibold">
+                      · Save ADMIN_2FA_SECRET in Env
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs opacity-85">
+                  Detected IP:{' '}
+                  <code className="font-mono font-semibold px-1.5 py-0.5 rounded bg-black/10">
+                    {adminSecurity.clientIp || 'unknown'}
+                  </code>
+                  {!adminSecurity.ipConfigured && (
+                    <span>
+                      {' '}
+                      — Set <code className="font-mono">ADMIN_ALLOWED_IPS={adminSecurity.clientIp}</code> in Vercel Environment Variables &amp; AI Studio Secrets.
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            {adminSecurity.clientIp && (
+              <button
+                type="button"
+                onClick={handleCopyIp}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer transition-colors ${
+                  adminSecurity.ipConfigured && adminSecurity.configuredViaEnv
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    : 'bg-amber-900 hover:bg-amber-800 text-white'
+                }`}
+              >
+                {copiedIp ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedIp ? 'Copied IP' : 'Copy IP'}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Cloud Sync & Publishing Banner */}
         <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
@@ -416,14 +508,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={handleSyncAllToCloud}
-            disabled={syncingCloud}
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-all shrink-0 disabled:opacity-50"
-          >
-            <CloudUpload size={15} className={syncingCloud ? 'animate-bounce' : ''} />
-            <span>{syncingCloud ? 'Syncing...' : 'Push All Changes to Cloud'}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isCloudAdminConnected && (
+              <button
+                type="button"
+                onClick={handleConnectGoogle}
+                disabled={connectingGoogle}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                <RefreshCw size={14} className={connectingGoogle ? 'animate-spin' : ''} />
+                <span>Reconnect Google</span>
+              </button>
+            )}
+            <button
+              onClick={handleSyncAllToCloud}
+              disabled={syncingCloud}
+              className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-all shrink-0 disabled:opacity-50"
+            >
+              <CloudUpload size={15} className={syncingCloud ? 'animate-bounce' : ''} />
+              <span>{syncingCloud ? 'Syncing...' : 'Push All Changes to Cloud'}</span>
+            </button>
+          </div>
         </div>
 
         {/* DASHBOARD TAB */}
