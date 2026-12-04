@@ -3,16 +3,17 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Load Firebase projectId from firebase-applet-config.json safely
+// Load Firebase projectId from firebase-applet-config.json with static fallback for bundled runtimes
 function getFirebaseProjectId(): string {
   try {
     const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     const raw = fs.readFileSync(configPath, 'utf-8');
     const parsed = JSON.parse(raw) as { projectId?: string };
-    return parsed.projectId || '';
+    if (parsed.projectId) return parsed.projectId;
   } catch {
-    return '';
+    // Fallback when serverless file tracing omits root JSON
   }
+  return process.env.FIREBASE_PROJECT_ID || 'youthful-xerocopy-wkpm1';
 }
 
 const FIREBASE_PROJECT_ID = getFirebaseProjectId();
@@ -43,18 +44,23 @@ let cachedJwks: { keys: Array<{ kid: string; [key: string]: unknown }>; expiresA
 
 export function normalizeIp(rawIp: string | undefined | null): string {
   if (!rawIp) return '';
-  let ip = rawIp.trim();
-  if (ip.startsWith('::ffff:')) {
+  let ip = rawIp.trim().replace(/^["']|["']$/g, '');
+  // Handle bracketed IPv6 with optional port (e.g. [2001:db8::1]:12345)
+  const bracketMatch = ip.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracketMatch) {
+    ip = bracketMatch[1];
+  }
+  if (ip.toLowerCase().startsWith('::ffff:')) {
     ip = ip.slice(7);
   }
   // Handle IPv4 with port (e.g. 1.2.3.4:12345)
   if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(ip)) {
     ip = ip.split(':')[0];
   }
-  if (ip === '::1') {
+  if (ip === '::1' || ip === '0:0:0:0:0:0:0:1') {
     return '127.0.0.1';
   }
-  return ip;
+  return ip.includes(':') ? ip.toLowerCase() : ip;
 }
 
 export function extractClientIp(req: IncomingMessage): string {
@@ -92,6 +98,56 @@ function ipv4ToUint32(ip: string): number | null {
   return num >>> 0;
 }
 
+function ipv6ToBigInt(ip: string): bigint | null {
+  let clean = ip.toLowerCase();
+  const zoneIdx = clean.indexOf('%');
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+  if (!clean.includes(':')) return null;
+
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+
+  const parseGroups = (part: string): number[] | null => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.includes('.') && i === tokens.length - 1) {
+        const v4 = ipv4ToUint32(tok);
+        if (v4 === null) return null;
+        out.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
+      } else if (/^[0-9a-f]{1,4}$/.test(tok)) {
+        out.push(parseInt(tok, 16));
+      } else {
+        return null;
+      }
+    }
+    return out;
+  };
+
+  const left = parseGroups(halves[0]);
+  if (!left) return null;
+
+  let groups: number[];
+  if (halves.length === 2) {
+    const right = parseGroups(halves[1]);
+    if (!right) return null;
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    groups = [...left, ...Array(missing).fill(0), ...right];
+  } else {
+    if (left.length !== 8) return null;
+    groups = left;
+  }
+
+  let res = 0n;
+  for (const g of groups) {
+    res = (res << 16n) | BigInt(g);
+  }
+  return res;
+}
+
 function matchIpRule(clientIp: string, rule: string): boolean {
   const cleanRule = normalizeIp(rule);
   if (!cleanRule || !clientIp) return false;
@@ -99,16 +155,40 @@ function matchIpRule(clientIp: string, rule: string): boolean {
   if (cleanRule.includes('/')) {
     const [networkIp, prefixStr] = cleanRule.split('/');
     const prefix = Number(prefixStr);
+    const normNet = normalizeIp(networkIp);
+
+    // IPv4 CIDR
     const clientNum = ipv4ToUint32(clientIp);
-    const netNum = ipv4ToUint32(normalizeIp(networkIp));
-    if (clientNum === null || netNum === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
-      return false;
+    const netNum = ipv4ToUint32(normNet);
+    if (clientNum !== null && netNum !== null) {
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+      const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+      return (clientNum & mask) === (netNum & mask);
     }
-    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-    return (clientNum & mask) === (netNum & mask);
+
+    // IPv6 CIDR
+    const clientV6 = ipv6ToBigInt(clientIp);
+    const netV6 = ipv6ToBigInt(normNet);
+    if (clientV6 !== null && netV6 !== null) {
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return false;
+      if (prefix === 0) return true;
+      const shift = BigInt(128 - prefix);
+      return (clientV6 >> shift) === (netV6 >> shift);
+    }
+
+    return false;
   }
 
-  return clientIp === cleanRule;
+  if (clientIp === cleanRule) return true;
+
+  // Canonical IPv6 equality
+  const clientV6 = ipv6ToBigInt(clientIp);
+  const ruleV6 = ipv6ToBigInt(cleanRule);
+  if (clientV6 !== null && ruleV6 !== null) {
+    return clientV6 === ruleV6;
+  }
+
+  return false;
 }
 
 export interface IpAccessResult {
@@ -120,13 +200,13 @@ export interface IpAccessResult {
 
 export function checkIpAccess(req: IncomingMessage): IpAccessResult {
   const clientIp = extractClientIp(req);
-  const rawAllowed = (process.env.ADMIN_ALLOWED_IPS || '').trim();
+  const rawAllowed = (process.env.ADMIN_ALLOWED_IPS || '').trim().replace(/^["']|["']$/g, '');
   const isProductionMode = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
 
   if (rawAllowed.length > 0) {
     const rules = rawAllowed
-      .split(',')
-      .map((s) => s.trim())
+      .split(/[\s,;]+/)
+      .map((s) => s.trim().replace(/^["']|["']$/g, ''))
       .filter(Boolean);
     const allowed = rules.some((rule) => matchIpRule(clientIp, rule));
     return {
@@ -493,7 +573,11 @@ export async function handleAdminApiRequest(
   if (!ipResult.allowed) {
     sendJson(res, 403, {
       allowed: false,
-      error: '403 Forbidden: Access to this resource is restricted.',
+      detectedIp: ipResult.clientIp || 'unknown',
+      ipConfigured: ipResult.ipConfigured,
+      error: ipResult.ipConfigured
+        ? '403 Forbidden: Your current public IP is not in ADMIN_ALLOWED_IPS.'
+        : '403 Forbidden: ADMIN_ALLOWED_IPS is not configured on the server yet.',
     });
     return;
   }

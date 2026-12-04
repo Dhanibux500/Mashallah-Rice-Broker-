@@ -39,6 +39,9 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
   const [gateLoading, setGateLoading] = useState(true);
   const [ipAllowed, setIpAllowed] = useState(false);
   const [ipConfigured, setIpConfigured] = useState(false);
+  const [detectedIp, setDetectedIp] = useState('');
+  const [gateError, setGateError] = useState('');
+  const [copiedDetectedIp, setCopiedDetectedIp] = useState(false);
 
   // Step 1: Email / Password form
   const [email, setEmail] = useState('');
@@ -66,19 +69,35 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
   useEffect(() => {
     let active = true;
     setGateLoading(true);
+    setGateError('');
     fetch('/api/admin/gate', { cache: 'no-store' })
       .then(async (res) => {
         if (!active) return;
-        if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          allowed?: boolean;
+          ipConfigured?: boolean;
+          detectedIp?: string;
+          error?: string;
+        };
+        if (res.status === 403) {
           setIpAllowed(false);
+          setIpConfigured(Boolean(data.ipConfigured));
+          setDetectedIp(data.detectedIp || '');
           return;
         }
-        const data = (await res.json()) as { allowed?: boolean; ipConfigured?: boolean };
+        if (!res.ok) {
+          setIpAllowed(false);
+          setGateError(`Security verification service error (HTTP ${res.status}).`);
+          return;
+        }
         setIpAllowed(Boolean(data.allowed));
         setIpConfigured(Boolean(data.ipConfigured));
       })
       .catch(() => {
-        if (active) setIpAllowed(false);
+        if (active) {
+          setIpAllowed(false);
+          setGateError('Unable to reach security verification endpoint.');
+        }
       })
       .finally(() => {
         if (active) setGateLoading(false);
@@ -352,7 +371,14 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
     );
   }
 
-  // Layer 1 Blocked: IP Address Not Authorized -> Stark Error Screen
+  const handleCopyDetectedIp = () => {
+    if (!detectedIp || detectedIp === 'unknown') return;
+    navigator.clipboard.writeText(detectedIp).catch(() => {});
+    setCopiedDetectedIp(true);
+    setTimeout(() => setCopiedDetectedIp(false), 2000);
+  };
+
+  // Layer 1 Blocked: IP Address Not Authorized -> Stark Error Screen with Caller's Own Public IP
   if (!ipAllowed) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
@@ -361,14 +387,45 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
             <ShieldAlert size={32} />
           </div>
           <p className="text-xs font-mono uppercase tracking-widest text-red-400 mb-2">
-            HTTP 403 · Access Restricted
+            {gateError ? 'Security Service Error' : 'HTTP 403 · Access Restricted'}
           </p>
           <h1 className="text-2xl font-display font-extrabold text-white mb-3">
-            403 — Unauthorized Access
+            {gateError ? 'Security Check Failed' : '403 — Unauthorized Access'}
           </h1>
-          <p className="text-sm text-slate-400 leading-relaxed mb-6">
-            This administration endpoint is locked to authorized network IP addresses only. Access from your current IP address is denied.
+          <p className="text-sm text-slate-400 leading-relaxed mb-5">
+            {gateError
+              ? gateError
+              : ipConfigured
+                ? 'This administration endpoint is locked to authorized IP addresses only. Access from your current public IP address is denied.'
+                : 'Server IP protection is active, but ADMIN_ALLOWED_IPS has not been set in environment variables yet.'}
           </p>
+
+          {!gateError && detectedIp && (
+            <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 mb-6 text-left space-y-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Your Public IP (Detected by Server)
+              </p>
+              <div className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
+                <code className="text-sm font-mono font-bold text-emerald-400 break-all">
+                  {detectedIp}
+                </code>
+                {detectedIp !== 'unknown' && (
+                  <button
+                    type="button"
+                    onClick={handleCopyDetectedIp}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer"
+                  >
+                    {copiedDetectedIp ? <Check size={13} /> : <Copy size={13} />}
+                    <span>{copiedDetectedIp ? 'Copied' : 'Copy'}</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Phone settings shows your local Wi-Fi/SIM IP (like <code className="text-slate-300">192.168.x.x</code>), not this public IP. Copy the IP above into <code className="text-slate-300">ADMIN_ALLOWED_IPS</code> in Vercel Environment Variables (supports comma-separated IPs &amp; CIDR like <code className="text-slate-300">x.x.0.0/16</code>) and redeploy.
+              </p>
+            </div>
+          )}
+
           <button
             onClick={onNavigateHome}
             className="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition-colors cursor-pointer"
